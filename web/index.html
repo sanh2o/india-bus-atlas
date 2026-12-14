@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IndiaBusAtlas — Pan-India 20-Year EV Bus Transition Simulator (32 States · SRTU + Private Ref.)</title>
+  <meta name="description" content="Interactive Pan-India electric bus transition map and unit-economics simulator across 32 Indian states & UTs, 74 public bus GTFS feeds (68,066 routes), plus MoRTH private & total registered bus reference data.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="shell" id="app">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">IndiaBusAtlas</span>
+        <span class="brand-tag">PAN-INDIA EV · 32 STATES</span>
+      </div>
+
+      <nav class="nav-links" aria-label="Deep-Dive State Links">
+        <a href="https://mahabus.aih2o.workers.dev/ev" target="_blank" rel="noopener">Maharashtra Deep-Dive ↗</a>
+        <a href="https://mahabus.aih2o.workers.dev/ev-paper" target="_blank" rel="noopener">EV Research Paper ↗</a>
+      </nav>
+
+      <div class="year-bar" aria-label="20-Year Transition Scrubber">
+        <button class="pill-btn" id="btnPlayYear" title="Animate 20-year transition (Space)">Play</button>
+        <div class="year-readout">
+          <span class="year-lbl">YEAR</span>
+          <b id="yearVal">2030</b>
+        </div>
+        <input type="range" id="yearSlider" min="2026" max="2045" step="1" value="2030" aria-label="Target transition year">
+        <div class="seg" id="yearQuick">
+          <button data-yr="2026">26</button>
+          <button data-yr="2030" class="active">30</button>
+          <button data-yr="2035">35</button>
+          <button data-yr="2040">40</button>
+          <button data-yr="2045">45</button>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button class="pill-btn" id="btnTheme" title="Toggle Dark / Mineral Light theme">Light / Dark</button>
+        <button class="pill-btn accent" id="btnGuide" title="Methodology &amp; data caveats (?)">? Guide</button>
+      </div>
+    </header>
+
+    <!-- DYNAMIC KPI RIBBON -->
+    <section class="kpi-strip" aria-label="Pan-India Electrification KPIs">
+      <div class="kpi">
+        <span class="kl" id="kElecLbl">Electrified by 2030</span>
+        <b class="kv accent" id="kElec">—</b>
+        <span class="ks" id="kElecSub">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kl">Blended TCO (EV vs Diesel)</span>
+        <b class="kv" id="kTco">—</b>
+        <span class="ks" id="kTcoSub">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kl">Annual Net Savings</span>
+        <b class="kv good" id="kSave">—</b>
+        <span class="ks" id="kSaveSub">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kl">CapEx Gap &amp; Payback</span>
+        <b class="kv" id="kPayback">—</b>
+        <span class="ks" id="kPaybackSub">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kl" id="kRangeLbl">Within 300 km Range</span>
+        <b class="kv" id="kRange">—</b>
+        <span class="ks" id="kRangeSub">—</span>
+      </div>
+      <div class="kpi side-effect" title="Environmental benefits are secondary side effects of the economic transition">
+        <span class="kl">Side Effect: Diesel &amp; CO2</span>
+        <b class="kv" id="kSide">—</b>
+        <span class="ks" id="kSideSub">secondary co-benefit</span>
+      </div>
+    </section>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <section class="map-stage" id="mapStage">
+        <canvas id="mapCanvas"></canvas>
+
+        <div class="map-toolbar">
+          <div class="chip-group" id="regionChips">
+            <button class="chip active" data-region="all">All India</button>
+            <button class="chip" data-region="south">South</button>
+            <button class="chip" data-region="west">West</button>
+            <button class="chip" data-region="north">North</button>
+            <button class="chip" data-region="himalayas">Himalayas</button>
+            <button class="chip" data-region="east">East &amp; NE</button>
+          </div>
+
+          <div class="chip-group" id="phaseChips">
+            <button class="chip active" data-phase="0">All Phases</button>
+            <button class="chip" data-phase="1"><span class="dot" style="background:var(--p1)"></span>P1 26–29</button>
+            <button class="chip" data-phase="2"><span class="dot" style="background:var(--p2)"></span>P2 30–34</button>
+            <button class="chip" data-phase="3"><span class="dot" style="background:var(--p3)"></span>P3 35–39</button>
+            <button class="chip" data-phase="4"><span class="dot" style="background:var(--p4)"></span>P4 40–45</button>
+          </div>
+
+          <div class="chip-group" id="overlayChips">
+            <button class="chip" id="btnHillOnly" title="Highlight corridors with real DEM climb ≥320 m across Western Ghats, Nilgiris &amp; Himalayas">DEM Climb / Hill Physics</button>
+            <button class="chip" id="btnCovMode" title="Tint states by open bus data transparency (High GTFS vs Partial/City-Only vs No Public GTFS / Private Permits)">Data Coverage</button>
+            <button class="chip active" id="btnSwapHubs" title="Show Top 40 National Highway Swap &amp; Solar Hubs">NH Swap Hubs (40)</button>
+            <button class="chip active" id="btnStateLabels" title="Toggle state name labels">State Labels</button>
+          </div>
+        </div>
+
+        <div class="zoom-stack">
+          <button id="btnZoomIn" title="Zoom in">+</button>
+          <button id="btnZoomOut" title="Zoom out">−</button>
+          <button id="btnZoomFit" title="Fit All India">⤢</button>
+          <button id="btnClearSel" title="Clear active state/hub selection (Esc)" hidden>✕</button>
+        </div>
+
+        <div class="selection-banner" id="selBanner" hidden></div>
+
+        <div class="phase-dock" title="Click a phase bar to filter the map">
+          <div class="dock-head">
+            <span>20-Year Phased Fleet Share</span>
+            <span class="mono" id="dockYearPct">—</span>
+          </div>
+          <div class="phase-bars" id="phaseBars"></div>
+        </div>
+
+        <div class="map-legend">
+          <span class="leg"><i style="background:var(--p1)"></i>P1 Urban/Trunk/Hill</span>
+          <span class="leg"><i style="background:var(--p2)"></i>P2 2030 LFP</span>
+          <span class="leg"><i style="background:var(--p3)"></i>P3 Rural Tradeoffs</span>
+          <span class="leg"><i style="background:var(--p4)"></i>P4 Long-Haul</span>
+          <span class="leg"><i class="diesel-line"></i>Still Diesel</span>
+          <span class="leg"><i class="diamond"></i>NH Swap Hub</span>
+        </div>
+
+        <div class="tooltip" id="mapTip" hidden></div>
+      </section>
+
+      <!-- RIGHT ANALYTICAL PANEL -->
+      <aside class="side-panel">
+        <nav class="panel-tabs" id="panelTabs">
+          <button data-tab="econ" class="active">Economics &amp; Tradeoffs</button>
+          <button data-tab="states">32-State Scorecard</button>
+          <button data-tab="hubs">NH Swap Hubs &amp; Proof</button>
+        </nav>
+
+        <!-- TAB 1: ECONOMICS & TRADEOFFS -->
+        <div class="tab-pane" id="pane-econ">
+          <div class="econ-body">
+            <div class="preset-row" id="scenarioPresets">
+              <button class="preset-btn active" data-preset="base2030">
+                <b>2030 Base Case</b>
+                <span>₹96L EV · Solar Blend · 300 km</span>
+              </button>
+              <button class="preset-btn" data-preset="today2026">
+                <b>2026 Today (P1)</b>
+                <span>₹1.35 Cr EV · Grid Tariff · Trunks</span>
+              </button>
+              <button class="preset-btn" data-preset="rural2035">
+                <b>Rural Cost-Conscious</b>
+                <span>BaaS Swap + 20m Halt + Day Solar</span>
+              </button>
+              <button class="preset-btn" data-preset="friction">
+                <b>Institutional Friction</b>
+                <span>+20% tender inertia &amp; leakage stress</span>
+              </button>
+            </div>
+
+            <div class="card">
+              <div class="card-h">
+                <h3>SRTU Unit-Economics Levers</h3>
+                <span class="tag" id="capexGapTag">Gap: +₹48L</span>
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-top">
+                  <span>EV Bus Price (12m LFP, CapEx)</span>
+                  <b id="valEvCapex">₹96 Lakh</b>
+                </div>
+                <input type="range" id="slEvCapex" min="65" max="155" step="1" value="96">
+                <div class="ctrl-hint">
+                  <span>Local Diesel Bus: ₹48L (Tata/Leyland)</span>
+                  <span>2026: ₹135L · 2030: ₹96L · 2035: ₹78L</span>
+                </div>
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-top">
+                  <span>Effective EV Range (Usable)</span>
+                  <b id="valRange">300 km</b>
+                </div>
+                <input type="range" id="slRange" min="220" max="450" step="10" value="300">
+                <div class="ctrl-hint">
+                  <span>Baseline: 300 km (~320 kWh LFP)</span>
+                  <span id="rangeFitHint">—</span>
+                </div>
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-top">
+                  <span>Diesel Price Shift (vs State Baseline)</span>
+                  <b id="valDiesel">₹92 / L avg</b>
+                </div>
+                <input type="range" id="slDiesel" min="80" max="115" step="1" value="92">
+                <div class="ctrl-hint">
+                  <span>SRTU avg: 4.0 km/L (3.3 km/L hills)</span>
+                  <span id="dieselFuelHint">₹23.0/km fuel</span>
+                </div>
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-top">
+                  <span>Depot Electricity Tariff</span>
+                  <b id="valTariff">₹5.2 / kWh</b>
+                </div>
+                <input type="range" id="slTariff" min="3.5" max="10.0" step="0.1" value="5.2">
+                <div class="mini-pills" id="tariffPresets">
+                  <button data-t="7.5">DISCOM Grid ₹7.5</button>
+                  <button data-t="5.2" class="active">Blend ₹5.2</button>
+                  <button data-t="4.1">Day Solar ₹4.1</button>
+                </div>
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-top">
+                  <span>Governance / Procurement Friction</span>
+                  <b id="valFriction">5%</b>
+                </div>
+                <input type="range" id="slFriction" min="0" max="25" step="1" value="5">
+                <div class="ctrl-hint">
+                  <span>Models depot inertia, tender delays &amp; leakage</span>
+                  <span>Applies to EV CapEx &amp; ops</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-h">
+                <h3>Indian Tradeoffs &amp; Synergies</h3>
+                <span class="tag">Unlock Subsidized Routes</span>
+              </div>
+              <div class="toggle-list">
+                <label class="tgl">
+                  <input type="checkbox" id="tgSolar" checked>
+                  <div class="tgl-txt">
+                    <b>Daytime Solar Depot Charging (09:00–17:00)</b>
+                    <span>Captive depot PV + state ToD solar rebates slash midday charging cost ~20%.</span>
+                  </div>
+                </label>
+                <label class="tgl">
+                  <input type="checkbox" id="tgSwap">
+                  <div class="tgl-txt">
+                    <b>Battery Swapping / BaaS at NH Hubs</b>
+                    <span>Removes ~34% battery CapEx into ₹4.4/km swap fee; unlocks 300–480 km intercity trunks.</span>
+                  </div>
+                </label>
+                <label class="tgl">
+                  <input type="checkbox" id="tgChai" checked>
+                  <div class="tgl-txt">
+                    <b>20-Min Refreshment Halt + 190 kWh Rural Pack</b>
+                    <span>Routine Indian bus-stand break adds +75 km range and trims rural bus CapEx ~22%.</span>
+                  </div>
+                </label>
+                <label class="tgl">
+                  <input type="checkbox" id="tgSecondLife" checked>
+                  <div class="tgl-txt">
+                    <b>2nd-Life Cascaded Trunk Batteries</b>
+                    <span>8-yr-old trunk LFP packs (~75% SoH) cascade to low-km rural depots at ~35% cost.</span>
+                  </div>
+                </label>
+                <label class="tgl">
+                  <input type="checkbox" id="tgHill" checked>
+                  <div class="tgl-txt">
+                    <b>Ghat &amp; Himalayan Regen Braking Advantage</b>
+                    <span>~18% net energy recovery + eliminates burnt clutches &amp; brake fade across hill corridors.</span>
+                  </div>
+                </label>
+                <label class="tgl">
+                  <input type="checkbox" id="tgGcc">
+                  <div class="tgl-txt">
+                    <b>PM-eBus Sewa / PM E-DRIVE GCC Support</b>
+                    <span>Applies central urban/GCC assistance (~₹24/km 12m urban pool) &amp; shifts CapEx off SRTU books.</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-h">
+                <h3>12-Year Lifecycle Cost / Bus (₹ Lakh)</h3>
+                <span class="tag" id="breakevenTag">Breakeven: —</span>
+              </div>
+              <svg id="cashflowSvg" class="chart-svg" viewBox="0 0 380 148" aria-label="12-year cumulative cost chart"></svg>
+            </div>
+
+            <div class="card">
+              <div class="card-h">
+                <h3>Cost per km Breakdown (Diesel vs EV)</h3>
+                <span class="tag" id="tcoDeltaTag">—</span>
+              </div>
+              <div id="tcoStack"></div>
+              <div class="stack-legend">
+                <span><i style="background:#F59E0B"></i>Fuel / Energy</span>
+                <span><i style="background:#818CF8"></i>Maintenance</span>
+                <span><i style="background:#64748B"></i>Amortized CapEx / BaaS</span>
+              </div>
+            </div>
+
+            <div class="caveat-box">
+              <b>Data Calibration &amp; Private Bus Context:</b> Drawn corridors &amp; TCO curves model <b>public SRTU &amp; urban GTFS networks</b> (74 feeds, 68,066 routes, ~1.46L official SRTU buses). Nationally, <b>MoRTH RTYB / Vahan</b> logs <b>~1.95M total registered buses</b> across these 32 states — meaning <b>92.5% (~1.81M) are private &amp; non-SRTU buses</b> (private stage carriages, AITP intercity sleepers, corporate staff &amp; school fleets; cumulative totals also include aging non-deregistered vehicles). In states with tiny or zero State RTCs (<b>MP 215.5k pvt</b>, <b>BR 43k</b>, <b>JH 20.2k</b>, <b>CG 20.1k</b>, <b>OD 18.1k+</b>, <b>WB 50k</b>, <b>NE</b>), private permits carry 93–100% of bus riders — populated per state in the <b>32-State Scorecard</b> and hover tooltips as reference data.
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: 26-STATE SCORECARD -->
+        <div class="tab-pane" id="pane-states" hidden>
+          <div class="queue-pane">
+            <div id="stateDossier" class="dossier" hidden></div>
+            <div class="filter-box">
+              <input type="search" id="searchState" placeholder="Filter states or SRTUs (e.g. Telangana, KSRTC, Himachal)…" autocomplete="off">
+              <div class="filter-row">
+                <span class="muted">Click any state to isolate map &amp; KPIs</span>
+                <select id="sortStates" aria-label="Sort states">
+                  <option value="buses">Sort: GTFS Mapped Fleet</option>
+                  <option value="private">Sort: Private / Other Buses (MoRTH)</option>
+                  <option value="pvt_share">Sort: % Private Share (No-SRTU Gaps)</option>
+                  <option value="save">Sort: Annual Net Savings</option>
+                  <option value="ebus">Sort: 2026 E-Bus Baseline</option>
+                  <option value="climb">Sort: Max DEM Climb (+m)</option>
+                  <option value="kmpl">Sort: Lowest Audited KMPL</option>
+                  <option value="routes">Sort: Routes Mapped</option>
+                  <option value="hill">Sort: Hill Buses</option>
+                  <option value="under300">Sort: % Under 300 km</option>
+                </select>
+              </div>
+            </div>
+            <div class="list-meta">
+              <span id="stateListCount">32 states / UTs</span>
+              <span class="muted">Click row to drill down</span>
+            </div>
+            <div class="state-list" id="stateList"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: TOP 40 NH SWAP HUBS & PROOF -->
+        <div class="tab-pane" id="pane-hubs" hidden>
+          <div class="hubs-body">
+            <div class="card">
+              <div class="card-h">
+                <h3>Top 40 NH Swap &amp; Solar Depot Hubs</h3>
+                <span class="tag">Click to zoom</span>
+              </div>
+              <p class="muted" style="margin:0 0 8px;font-size:11.2px;">
+                Ranked across all 26 states by daily long-corridor km (≥170 km routes) converging on each city cluster — India's priority nodes for automated 6-min LFP swap stations + daytime depot solar arrays.
+              </p>
+              <div id="hubList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-h">
+                <h3>National Anchors &amp; Institutional Reality</h3>
+                <span class="tag">Verified 2025–2026</span>
+              </div>
+              <div class="bench-list">
+                <div class="bench-item">
+                  <b>Indian Railways Precedent:</b> Broad-gauge electrification hit ~<b>99.6%</b> by mid-2026, slashing annual diesel usage <b>63%</b> (293 → 108 crore L/yr). Fixed schedules + high asset utilization made heavy upfront electrical CapEx self-liquidating.
+                </div>
+                <div class="bench-item">
+                  <b>Proven Intercity &amp; Urban Proof:</b> MSRTC's <b>Mumbai–Pune e-Shivneri</b> runs at ~₹57/km GCC vs ₹70+/km revenue; <b>PM-eBus Sewa</b> sanctions 10,000 e-buses across 115+ cities in 26 states/UTs with ₹24/km (12m) central support and RBI-backed Payment Security Mechanism.
+                </div>
+                <div class="bench-item">
+                  <b>China LFP Scale vs. India Assembly Gap:</b> BNEF tracks battery packs from <b>$108/kWh</b> (2025) toward <b>$88/kWh by 2030</b>. India's ACC PLI is still early (~1–2.5 GWh active vs 50 GWh target), so locally manufactured Indian diesel buses (~₹48L) undercut locally assembled EVs (~₹96–135L) on sticker price — bridged <i>only</i> through running-cost savings over a 10–20 year phased glide path.
+                </div>
+                <div class="bench-item">
+                  <b>The 92.5% Private &amp; Non-SRTU Bus Market (MoRTH Reference):</b> Across these 32 states, SRTUs operate <b>~1.46 Lakh buses (7.5%)</b> out of <b>~1.95 Million registered buses</b>. In states without a State RTC (Chhattisgarh 100% private, MP 99.2% private after MPSRTC's 2005 dissolution, Jharkhand 98.3%, Bihar 97.9%, Odisha &gt;92%, West Bengal 94%), private stage carriages, intercity AITP sleepers (NueGo, FreshBus, VRL, Chartered), and school/staff fleets carry nearly all passengers — and high-km private intercity sleepers are already adopting electric coaches commercially without SRTU tenders.
+                </div>
+                <div class="bench-item">
+                  <b>Non-Technical Bottlenecks:</b> Legacy depot inertia, diesel-pilferage &amp; spare-parts rent-seeking, annual CapEx budget optics, and DISCOM HT-feeder delays remain the primary barriers. Use the <i>Governance Friction</i> slider to stress-test procurement drag explicitly.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- METHODOLOGY & CAVEATS MODAL -->
+  <div class="modal-bg" id="guideModal" hidden role="dialog" aria-modal="true" aria-labelledby="guideHeading">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono kicker">INDIABUSATLAS · PAN-INDIA METHODOLOGY</span>
+          <h2 id="guideHeading">Pan-India Bus EV Transition Simulator (32 States · SRTU + Private Ref.)</h2>
+        </div>
+        <button class="pill-btn" id="btnGuideClose">✕ Close</button>
+      </div>
+      <p class="modal-lead">
+        Aggregates <b>74 public bus GTFS feeds across 26 GTFS states + 6 private-dominant / data-gap states = 32 States &amp; UTs</b> (<b>68,066 routes</b>, <b>~1.46L SRTU buses</b>), paired with <b>MoRTH RTYB / Vahan total &amp; private registered bus reference fleets (~1.95M buses, 92.5% private/other)</b> so states without State RTCs are represented honestly.
+      </p>
+      <div class="modal-grid">
+        <div class="m-box">
+          <h3>How It Calculates</h3>
+          <ul>
+            <li><b>Route Distance:</b> Computed via haversine geometry along each feed's <code>shapes.txt</code> road polyline; weekday-dominant trips avoid multi-calendar double counting.</li>
+            <li><b>4-Phase Sequence:</b> P1 (2026–29) = urban depots, high-frequency trunks &amp; hill corridors ≤300 km; P2 (2030–34) = 2030 LFP + daytime solar; P3 (2035–39) = subsidized rural tradeoffs; P4 (2040–45) = >300 km highway swap &amp; LMFP.</li>
+            <li><b>Hill / Mountain Advantage:</b> Flags Western Ghats, Nilgiris, Eastern Ghats, and Himalayan states (HP, UK, J&amp;K, Sikkim, NE) for regen braking &amp; wear credits.</li>
+          </ul>
+        </div>
+        <div class="m-box">
+          <h3>Interactive Controls &amp; Caveats</h3>
+          <ul>
+            <li><b>Click any State</b> on the map or in the 26-State Scorecard to isolate its corridors, TCO, and 12-year payback curve.</li>
+            <li><b>Press <kbd>Space</kbd></b> to animate the 2026→2045 electrification rollout across India.</li>
+            <li><b>Honest Data Caveat:</b> Community GTFS coverage is strong in KL, TS, UP, KA, MH, AP, GJ, DL, TN, and partial/city-only in MP, OD, BR, PB, JH, CG. Figures are indicative until paired with MoRTH audited SRTU KMPL and depot Form-IV masters.</li>
+          </ul>
+        </div>
+      </div>
+      <p class="modal-note">
+        For a deep-dive state proof with full printable research paper &amp; citations, open <a href="https://mahabus.aih2o.workers.dev/ev-paper" target="_blank" rel="noopener">MahaBus EV Research Paper ↗</a>.
+      </p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
